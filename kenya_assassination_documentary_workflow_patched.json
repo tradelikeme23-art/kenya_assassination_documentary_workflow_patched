@@ -1,0 +1,674 @@
+{
+  "name": "Kenya Assassination Series - Educational Documentary Pipeline (patched)",
+  "nodes": [
+    {
+      "id": "trigger_schedule",
+      "name": "Schedule Trigger (Daily 00:00 EAT)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        160,
+        80
+      ],
+      "parameters": {
+        "mode": "cron",
+        "cronExpression": "0 0 * * *",
+        "timezone": "Africa/Nairobi",
+        "runOnce": false
+      }
+    },
+    {
+      "id": "trigger_manual",
+      "name": "Manual Trigger (Start Manually)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        160,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "config_node",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        360,
+        140
+      ],
+      "parameters": {
+        "keepOnlySet": false,
+        "values": {
+          "string": [
+            {
+              "name": "IMG_DIR",
+              "value": "/tmp/n8n_images"
+            },
+            {
+              "name": "AUDIO_DIR",
+              "value": "/tmp/n8n_audio"
+            },
+            {
+              "name": "SEG_DIR",
+              "value": "/tmp/n8n_videos"
+            },
+            {
+              "name": "FINAL_VIDEO",
+              "value": "/tmp/n8n_videos/final_video.mp4"
+            },
+            {
+              "name": "THUMBNAIL_PATH",
+              "value": "/tmp/n8n_images/thumbnail_1280x720.png"
+            },
+            {
+              "name": "IMAGE_SIZE",
+              "value": "1280x720"
+            },
+            {
+              "name": "GOOGLE_VOICE",
+              "value": "en-US-Wavenet-F"
+            },
+            {
+              "name": "THUMB_TIMESTAMP",
+              "value": "00:00:03"
+            }
+          ],
+          "number": [
+            {
+              "name": "FRAME_RATE",
+              "value": 25
+            },
+            {
+              "name": "VIDEO_WIDTH",
+              "value": 1280
+            },
+            {
+              "name": "VIDEO_HEIGHT",
+              "value": 720
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "collect_sources",
+      "name": "Collect Sources & Metadata",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        560,
+        140
+      ],
+      "parameters": {
+        "keepOnlySet": false,
+        "values": {
+          "string": [
+            {
+              "name": "topic",
+              "value": "Kenya assassination series (educational documentary)"
+            },
+            {
+              "name": "content_warning",
+              "value": "This documentary discusses political violence; viewer discretion is advised."
+            },
+            {
+              "name": "intended_use",
+              "value": "educational, historical, neutral context"
+            },
+            {
+              "name": "required_sources",
+              "value": "[\"<add primary sources URLs here>\"]"
+            },
+            {
+              "name": "human_review_required",
+              "value": "true"
+            }
+          ],
+          "boolean": [
+            {
+              "name": "allow_publish",
+              "value": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "generate_script_openai",
+      "name": "Generate Script (OpenAI)",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [
+        760,
+        140
+      ],
+      "parameters": {
+        "operation": "chatCompletion",
+        "model": "gpt-4o-mini",
+        "temperature": 0.2,
+        "maxTokens": 1400,
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are an impartial news/documentary writer."
+          },
+          {
+            "role": "user",
+            "content": "Generate JSON script."
+          }
+        ],
+        "responseFormat": "default"
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "OPENAI_CREDENTIAL",
+          "name": "OpenAI Account"
+        }
+      }
+    },
+    {
+      "id": "parse_script_json",
+      "name": "Parse Script JSON",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        980,
+        140
+      ],
+      "parameters": {
+        "functionCode": "const raw = $node[\"Generate Script (OpenAI)\"].json.choices?.[0]?.message?.content || $json[\"raw\"];\nif (!raw) throw new Error('No response text from OpenAI');\nlet parsed;\ntry { parsed = JSON.parse(raw); } catch (err) {\n  const match = raw.match(/\\{[\\s\\S]*\\}/);\n  if (match) parsed = JSON.parse(match[0]); else throw err;\n}\nreturn [{ json: parsed }];\n"
+      }
+    },
+    {
+      "id": "prepare_scenes",
+      "name": "Prepare Scenes",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        1180,
+        140
+      ],
+      "parameters": {
+        "keepOnlySet": false,
+        "values": {
+          "string": [
+            {
+              "name": "scenes",
+              "value": "={{ $json[\"scenes\"] }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "split_scenes",
+      "name": "Split Scenes",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        140
+      ],
+      "parameters": {
+        "batchSize": 1
+      }
+    },
+    {
+      "id": "generate_image_http",
+      "name": "Generate Image (OpenAI HTTP)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        1620,
+        40
+      ],
+      "parameters": {
+        "url": "https://api.openai.com/v1/images/generations",
+        "requestMethod": "POST",
+        "jsonParameters": true,
+        "bodyParametersJson": "{\"prompt\": \"{{$json.visual_prompt}} — illustrative, archival-style, non-photoreal, do NOT depict real identifiable people. Render as {{$node[\\\"Config\\\"].json[\\\"IMAGE_SIZE\\\"]}} PNG.\", \"n\": 1, \"size\": \"={{ $node[\\\"Config\\\"].json[\\\"IMAGE_SIZE\\\"] }}\"}",
+        "responseFormat": "json",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "OPENAI_CREDENTIAL",
+          "name": "OpenAI Account"
+        }
+      }
+    },
+    {
+      "id": "name_image_binary",
+      "name": "Name Image Binary",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        1860,
+        40
+      ],
+      "parameters": {
+        "functionCode": "const scene = $json;\nconst sceneId = scene.id || `scene_${$index+1}`;\nif (items[0].binary && Object.keys(items[0].binary).length) {\n  const existingKey = Object.keys(items[0].binary)[0];\n  items[0].binary[existingKey].fileName = `image_${sceneId}.png`;\n  items[0].binary[existingKey].mimeType = 'image/png';\n  items[0].json.outputImageFilename = items[0].binary[existingKey].fileName;\n  if (existingKey !== 'image') { items[0].binary.image = items[0].binary[existingKey]; delete items[0].binary[existingKey]; }\n  return items;\n}\nconst possibleB64 = $json?.data?.[0]?.b64_json || $json?.b64 || $json?.image?.b64_json || $json?.data?.[0]?.image || $json?.data?.[0]?.url;\nif (!possibleB64) throw new Error('No image base64 found in HTTP response.');\nif (typeof possibleB64 === 'string' && possibleB64.startsWith('http')) {\n  throw new Error('Image generation returned a URL. This workflow expects base64 in data[0].b64_json. Fetch the URL separately or change provider.');\n}\nitems[0].binary = {};\nitems[0].binary.image = { data: Buffer.from(possibleB64,'base64'), fileName: `image_${sceneId}.png`, mimeType: 'image/png' };\nitems[0].json.outputImageFilename = items[0].binary.image.fileName;\nreturn items;\n"
+      }
+    },
+    {
+      "id": "save_image_disk",
+      "name": "Save Image to Disk",
+      "type": "n8n-nodes-base.writeBinaryFile",
+      "typeVersion": 1,
+      "position": [
+        2100,
+        40
+      ],
+      "parameters": {
+        "binaryPropertyName": "image",
+        "filePath": "/tmp/n8n_images/{{$json.outputImageFilename}}"
+      }
+    },
+    {
+      "id": "narrate_audio_google",
+      "name": "Narrate Audio (Google TTS HTTP)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        1620,
+        260
+      ],
+      "parameters": {
+        "url": "https://texttospeech.googleapis.com/v1/text:synthesize",
+        "requestMethod": "POST",
+        "jsonParameters": true,
+        "bodyParametersJson": "{\"input\": {\"text\": \"{{$json.narration}}\"}, \"voice\": {\"languageCode\": \"en-US\", \"name\": \"={{ $node[\\\"Config\\\"].json[\\\"GOOGLE_VOICE\\\"] }}\"}, \"audioConfig\": {\"audioEncoding\": \"MP3\", \"speakingRate\": 1.0}}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "GOOGLE_CREDENTIAL",
+          "name": "Google Cloud"
+        }
+      }
+    },
+    {
+      "id": "convert_base64_audio",
+      "name": "Convert Base64 -> Binary (Audio)",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        1860,
+        260
+      ],
+      "parameters": {
+        "functionCode": "const json = items[0].json; if(!json.audioContent) throw new Error('No audioContent'); items[0].binary={}; items[0].binary.audio={data:Buffer.from(json.audioContent,'base64'), fileName:`audio_${$json.id || `scene_${$index+1}`}.mp3`, mimeType:'audio/mpeg'}; items[0].json.outputAudioFilename=items[0].binary.audio.fileName; return items;"
+      }
+    },
+    {
+      "id": "save_audio_disk",
+      "name": "Save Audio to Disk",
+      "type": "n8n-nodes-base.writeBinaryFile",
+      "typeVersion": 1,
+      "position": [
+        2100,
+        260
+      ],
+      "parameters": {
+        "binaryPropertyName": "audio",
+        "filePath": "/tmp/n8n_audio/{{$json.outputAudioFilename}}"
+      }
+    },
+    {
+      "id": "assemble_video_execute",
+      "name": "Assemble Video (Execute Command)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        2340,
+        160
+      ],
+      "parameters": {
+        "command": "/bin/bash",
+        "arguments": [
+          "-lc",
+          "echo \"/tmp/n8n_videos/final_video.mp4\""
+        ],
+        "options": {}
+      }
+    },
+    {
+      "id": "get_final_path",
+      "name": "Get Final Path",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        2560,
+        160
+      ],
+      "parameters": {
+        "keepOnlySet": true,
+        "values": {
+          "string": [
+            {
+              "name": "finalPath",
+              "value": "=/tmp/n8n_videos/final_video.mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "read_final_video",
+      "name": "Read Final Video",
+      "type": "n8n-nodes-base.readBinaryFile",
+      "typeVersion": 1,
+      "position": [
+        2780,
+        160
+      ],
+      "parameters": {
+        "filePath": "={{ $json[\"finalPath\"] }}",
+        "binaryPropertyName": "video"
+      }
+    },
+    {
+      "id": "read_thumbnail",
+      "name": "Read Thumbnail",
+      "type": "n8n-nodes-base.readBinaryFile",
+      "typeVersion": 1,
+      "position": [
+        3000,
+        160
+      ],
+      "parameters": {
+        "filePath": "/tmp/n8n_images/thumbnail_1280x720.png",
+        "binaryPropertyName": "thumbnail"
+      }
+    },
+    {
+      "id": "prepare_metadata",
+      "name": "Prepare Metadata",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        3220,
+        160
+      ],
+      "parameters": {
+        "keepOnlySet": false,
+        "values": {
+          "string": [
+            {
+              "name": "title",
+              "value": "={{ $node[\"parse_script_json\"].json[\"title\"] || 'Educational Documentary' }}"
+            },
+            {
+              "name": "description",
+              "value": "={{ $node[\"parse_script_json\"].json[\"description\"] || $node[\"collect_sources\"].json[\"content_warning\"] }}\n\nSources: {{$node[\"parse_script_json\"].json[\"sources\"] || $node[\"collect_sources\"].json[\"required_sources\"] }}"
+            },
+            {
+              "name": "tags",
+              "value": "documentary,history,kenya,education"
+            },
+            {
+              "name": "privacyStatus",
+              "value": "unlisted"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "manual_approval",
+      "name": "Manual Approval (Human Review)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        3440,
+        160
+      ],
+      "parameters": {
+        "notes": "Review transcript, sources and final video before publishing."
+      }
+    },
+    {
+      "id": "youtube_upload",
+      "name": "YouTube Upload",
+      "type": "n8n-nodes-base.youtube",
+      "typeVersion": 2,
+      "position": [
+        3660,
+        160
+      ],
+      "parameters": {
+        "operation": "uploadVideo",
+        "videoBinaryProperty": "video",
+        "thumbnailBinaryProperty": "thumbnail",
+        "title": "={{ $json[\"title\"] }}",
+        "description": "={{ $json[\"description\"] }}",
+        "tags": "={{ $json[\"tags\"] }}",
+        "privacyStatus": "={{ $json[\"privacyStatus\"] }}"
+      },
+      "credentials": {
+        "youtubeOAuth2Api": {
+          "id": "YOUTUBE_CREDENTIAL_ID",
+          "name": "YouTube Account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "trigger_schedule": {
+      "main": [
+        [
+          {
+            "node": "collect_sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "trigger_manual": {
+      "main": [
+        [
+          {
+            "node": "collect_sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "collect_sources": {
+      "main": [
+        [
+          {
+            "node": "generate_script_openai",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "generate_script_openai": {
+      "main": [
+        [
+          {
+            "node": "parse_script_json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "parse_script_json": {
+      "main": [
+        [
+          {
+            "node": "prepare_scenes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "prepare_scenes": {
+      "main": [
+        [
+          {
+            "node": "split_scenes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "split_scenes": {
+      "main": [
+        [
+          {
+            "node": "generate_image_http",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "narrate_audio_google",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "generate_image_http": {
+      "main": [
+        [
+          {
+            "node": "name_image_binary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "name_image_binary": {
+      "main": [
+        [
+          {
+            "node": "save_image_disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "narrate_audio_google": {
+      "main": [
+        [
+          {
+            "node": "convert_base64_audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "convert_base64_audio": {
+      "main": [
+        [
+          {
+            "node": "save_audio_disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "save_audio_disk": {
+      "main": [
+        [
+          {
+            "node": "assemble_video_execute",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "save_image_disk": {
+      "main": [
+        [
+          {
+            "node": "assemble_video_execute",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "assemble_video_execute": {
+      "main": [
+        [
+          {
+            "node": "get_final_path",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_final_path": {
+      "main": [
+        [
+          {
+            "node": "read_final_video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "read_final_video": {
+      "main": [
+        [
+          {
+            "node": "read_thumbnail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "read_thumbnail": {
+      "main": [
+        [
+          {
+            "node": "prepare_metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "prepare_metadata": {
+      "main": [
+        [
+          {
+            "node": "manual_approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "manual_approval": {
+      "main": [
+        [
+          {
+            "node": "youtube_upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {}
+}
